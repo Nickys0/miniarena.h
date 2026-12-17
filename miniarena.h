@@ -1,5 +1,5 @@
 /*
-    miniarena - v0.1.1 - MIT
+    miniarena - v0.1.2 - MIT
 
     MINIARENA LIBRARY (STB-STYLE)
 
@@ -54,6 +54,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <assert.h>     // assert and static_assert
+#include <stdbool.h>
 
 #if !defined(MA_ASSERT)
     #define MA_ASSERT(expr) assert((expr))
@@ -68,16 +69,13 @@
 #define MA_DEFAULT_CHUNK_COUNT 4
 #define MA_DEFAULT_CHUNK_SIZE  (4*1024*1024) // 4MiB
 
-// @NOTE: According to the ISO C standard (C11 §7.19/2):
-//        max_align_t is an object type whose alignment is the greatest 
-//        fundamental alignment.
-#define MA_ALIGNMENT           alignof(max_align_t)
+#define MA_ALIGNMENT           alignof(uintptr_t)
 
 // Once allocated a chunk must not be realloc'd only free'd
 typedef struct arena_chunk {
     size_t    size;     // Number of bytes that can hold
     size_t    len;      // Number of bytes allocated
-    uintptr_t data[];
+    uint8_t   data[];
 } ma_chunk;
 
 typedef struct mini_arena {
@@ -97,6 +95,9 @@ mini_arena* ma_expand_n_with_size(mini_arena*, size_t count, size_t nbytes); // 
 // Allocating in the arena (may return NULL)
 void* ma_alloc(mini_arena*, size_t nbytes); // aligned based on MA_ALIGNMENT
 void* ma_realloc(mini_arena*, void* old, size_t old_size, size_t new_nbytes); // aligned based on MA_ALIGNMENT
+
+// checks if the pointer was allocated inside the arena.
+bool ma_was_allocated(mini_arena*, void* ptr);
 
 // Freeing\Clearing the arena
 void ma_free(mini_arena*);  // Frees the entire arena
@@ -166,11 +167,11 @@ static uintptr_t ma__get_available_space(mini_arena* a, size_t req_size) {
         }
 
         const size_t __lower_bits =             MA_ALIGNMENT-1;
-        const uintptr_t __next_available_byte = (uintptr_t)&chunk->data[chunk->len];
+        const uintptr_t __next_available_byte = (uintptr_t)&(chunk->data[chunk->len]);
 
         // A bit of weird pointer logic
         const uintptr_t aligned =   (__next_available_byte + __lower_bits) & ~__lower_bits;
-        const uintptr_t last_byte = (uintptr_t)&chunk->data[chunk->size];
+        const uintptr_t last_byte = (uintptr_t)&(chunk->data[chunk->size]);
 
         if((last_byte - aligned) > req_size) /* it has enough space */ {
             address = aligned;
@@ -272,6 +273,23 @@ void* ma_realloc(mini_arena* a, void* old, size_t old_size, size_t req_size){
     return mem;
 }
 
+bool ma_was_allocated(mini_arena* ma, void* ptr) {
+    if(ma == NULL || ptr == NULL) {
+        return false;
+    }
+
+    const uintptr_t address = (uintptr_t)ptr;
+    for(size_t i = 0; i < ma->count; ++i) {
+        ma_chunk* chunk = ma->chunks[i];
+        if(address >= ((uintptr_t)&(chunk->data)) && 
+            address <= ((uintptr_t)&(chunk->data[chunk->size]))) {
+                return true;
+        }
+    }
+
+    return false;
+}
+
 void ma_free(mini_arena* a) {
     if(a == NULL) return;
 
@@ -298,6 +316,10 @@ void ma_clear(mini_arena* a) {
 
  !  IMPORTANT: UNTIL RELEASE 1.0.0 WE DO NOT GARANTEE BACKWARD COMPATABILITY
     AS THIS ARE STILL AN UNSTABLE API
+
+    0.1.2   [2026-12-17] changing data type from 'uintptr_t' to 'uint8_t'
+                         (+) 'ma_was_allocated' function added
+                         
 
     0.1.1   [2026-11-18] Some internal fixes
                          including assert.h for static_assert

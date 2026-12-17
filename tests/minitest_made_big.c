@@ -8,22 +8,8 @@
 #include "../miniarena.h"
 
 #include <stdio.h>
-#include <signal.h>
-
-void signal_handler(int signal) {
-    if(signal == SIGSEGV) {
-        fprintf(stderr, "\n ----------------- Segmantation Fault ----------------- \n");
-    } else if(signal == SIGABRT) {
-        fprintf(stderr, "\n ----------------- ABORT ----------------- \n");
-    }
-
-    exit(1);
-};
 
 int main(void) {
-    signal(SIGSEGV, signal_handler);
-    signal(SIGABRT, signal_handler);
-
     mini_arena arena = ma_new_with_size(1, 2*1024);
     const size_t array_len =  4*1024;
     const size_t array_size = sizeof(int32_t) * array_len;

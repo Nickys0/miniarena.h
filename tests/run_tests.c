@@ -2,6 +2,7 @@
 /// BRIEF: test runner for minitrace
 /// COMMAND: cc -o run_tests run_tests.c
 
+#define _GNU_SOURCE
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -11,9 +12,12 @@
 #include <unistd.h>
 #include <stdio.h>
 
+#include <sys/wait.h>
+
 static const char* test_files[] = {
     "minitest.c",
     "minitest_made_big.c",
+    "minitest_was_allocated.c",
 };
 static const size_t test_files_count = (sizeof(test_files) / sizeof(test_files[0]));
 
@@ -71,7 +75,7 @@ typedef struct string_view {
 
 int read_entire_file(string* out, const char* path) {
     FILE* file = fopen(path, "rb");
-    
+
     if(file == NULL) {
         fprintf(stderr, "unable to open file '%s': %s\n", path, strerror(errno));
         return FAIL;
@@ -100,7 +104,7 @@ int read_entire_file(string* out, const char* path) {
     }
 
     out->len = (size_t)m;
-    
+
     fread(out->items, m, 1, file);
     if(ferror(file)) {
         result = FAIL;
@@ -158,20 +162,20 @@ int run_test(size_t index) {
     });
 
     int r;
-    if((r = system(command_buffer)) < 0) {
+    if((r = system(command_buffer)) < 0) /* compiling */ {
         fprintf(stderr, "unable to run command '%s': %s", command_buffer, strerror(errno));
         defer_with_value(FAIL);
     } else if(r != 0) {
-        goto defer;
+        defer_with_value(FAIL);
     }
 
     sprintf(command_buffer, "./%.*s", (int)output.len, output.items);
-    if((r = system(command_buffer))< 0) {
+    if((r = system(command_buffer)) < 0) /* running */ {
         fprintf(stderr, "unable to run command '%s': %s", command_buffer, strerror(errno));
         defer_with_value(FAIL);
     }
 
-    if(r == 0) {
+    if(r == 0){
         print_colored_section(HEADER_COLOR_SUCC, {
             fprintf(stdout, "\n");
             fprintf(stdout, "===========================================================================\n");
@@ -183,7 +187,16 @@ int run_test(size_t index) {
         print_colored_section(HEADER_COLOR_FAIL, {
             fprintf(stdout, "\n");
             fprintf(stdout, "===========================================================================\n");
-            fprintf(stdout, "=== END TEST '%s' (FAIL)\n", test_files[index]);
+
+            if(WIFSIGNALED(r)) {
+                int sig =               WTERMSIG(r);
+                const char* sigstr =    sigdescr_np(sig);
+
+                fprintf(stderr, "=== END TEST '%s' (FAIL with signal %d: '%s')\n", test_files[index], sig, sigstr);
+            } else {
+                fprintf(stdout, "=== END TEST '%s' (FAIL)\n", test_files[index]);
+            }
+
             fprintf(stdout, "===========================================================================\n");
             fprintf(stdout, "\n");
         });
@@ -195,7 +208,7 @@ defer:
 }
 
 int main(void) {
-    
+
     for(size_t i = 0; i < test_files_count; ++i) {
         run_test(i);
     }
